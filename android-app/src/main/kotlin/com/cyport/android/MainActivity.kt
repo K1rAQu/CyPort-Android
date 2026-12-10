@@ -39,7 +39,7 @@ import java.util.Locale
  *   DEBUG    — everything that exists for diagnosing a run (time-limited run, debug logs, Turnip / ir3 flags), behind
  *              one switch: off = the game starts as if none of it was set;
  *   LOGS     — the last log.
- * The interface is English by default; the EN / RU switch in the top bar changes it (L10n) and rebuilds the activity.
+ * The interface follows the Android language by default and can be changed from the top bar.
  */
 class MainActivity : Activity() {
     companion object {
@@ -87,6 +87,7 @@ class MainActivity : Activity() {
     private var renderHeight = GameActivity.DEFAULT_RENDER_HEIGHT
     private var alarmSec = 0
     private var driverId = DriverStore.SYSTEM_ID
+    private var gameLanguage = GameLanguage.AUTO
     private val tuFlags = mutableSetOf<String>()
     private var tuAutotune = ""
     private var ir3Debug = ""
@@ -146,6 +147,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         L10n.load(this)
+        L10n.applyLayoutDirection(window.decorView)
         ui = CyberFactory(this)
         window.statusBarColor = Cyber.BG
         window.navigationBarColor = Cyber.BLACK
@@ -210,6 +212,19 @@ class MainActivity : Activity() {
         ).third
         alarmSec = when (p.getInt(LogStorage.KEY_ALARM_SEC, 0)) { 30 -> 30; 15 -> 15; else -> 0 }
         driverId = p.getString(LogStorage.KEY_VK_DRIVER, DriverStore.SYSTEM_ID) ?: DriverStore.SYSTEM_ID
+        val savedGameLanguage = p.getString(GameLanguage.PREF_KEY, null)
+        val languageMigrationDone = p.getBoolean(GameLanguage.PREF_MIGRATION_KEY, false)
+        gameLanguage = if (!languageMigrationDone && savedGameLanguage == GameLanguage.EN_US) {
+            GameLanguage.AUTO
+        } else {
+            GameLanguage.sanitize(savedGameLanguage ?: GameLanguage.AUTO)
+        }
+        if (!languageMigrationDone) {
+            p.edit()
+                .putBoolean(GameLanguage.PREF_MIGRATION_KEY, true)
+                .putString(GameLanguage.PREF_KEY, gameLanguage)
+                .apply()
+        }
         tuFlags.clear()
         tuFlags += TuDebugFlags.parse(p.getString(LogStorage.KEY_TU_DEBUG, "") ?: "")
         tuAutotune = (p.getString(LogStorage.KEY_TU_AUTOTUNE, "") ?: "")
@@ -256,6 +271,7 @@ class MainActivity : Activity() {
             .putBoolean(LogStorage.KEY_SHADER_DEBUG, shaderDebug)
             .putInt(LogStorage.KEY_RENDER_HEIGHT, renderHeight)
             .putString(LogStorage.KEY_VK_DRIVER, driverId)
+            .putString(GameLanguage.PREF_KEY, gameLanguage)
             .putBoolean(LogStorage.KEY_PERF_DIAG, perfDiag)
             .putBoolean(LogStorage.KEY_GPU_BREADCRUMBS, gpuBreadcrumbs)
             .putBoolean(LogStorage.KEY_PSO_WARMUP, psoWarmup)
@@ -331,27 +347,18 @@ class MainActivity : Activity() {
                 typeface = Cyber.MONO_BOLD
                 setPadding(0, 0, 0, dp(4))
             })
-            // Interface language: the active one is lit; tapping the other saves the settings and rebuilds the
-            // activity in that language (the game process reads the choice at its next start).
+            // The interface follows Android by default; the game subtitle locale is selected separately on SYSTEM.
             addView(View(this@MainActivity), LinearLayout.LayoutParams(0, 1, 1f))
-            listOf(false to "EN", true to "RU").forEach { (ru, code) ->
-                addView(TextView(this@MainActivity).apply {
-                    text = code
-                    textSize = 12f
-                    typeface = Cyber.MONO_BOLD
-                    letterSpacing = 0.06f
-                    setTextColor(if (L10n.russian == ru) Cyber.YELLOW else Cyber.MUTED)
-                    setPadding(dp(8), dp(6), dp(8), dp(6))
-                    contentDescription = if (ru) "Русский" else "English"
-                    setOnClickListener {
-                        if (L10n.russian != ru) {
-                            savePrefs()
-                            L10n.setRussian(this@MainActivity, ru)
-                            recreate()
-                        }
-                    }
-                })
-            }
+            addView(TextView(this@MainActivity).apply {
+                text = "${L10n.shortCode()} ▾"
+                textSize = 12f
+                typeface = Cyber.MONO_BOLD
+                letterSpacing = 0.06f
+                setTextColor(Cyber.YELLOW)
+                setPadding(dp(8), dp(6), dp(8), dp(6))
+                contentDescription = tr("Interface language", "Язык интерфейса")
+                setOnClickListener { chooseInterfaceLanguage() }
+            })
         }
         addView(brand)
         addView(TextView(this@MainActivity).apply {
@@ -372,6 +379,24 @@ class MainActivity : Activity() {
             addView(View(this@MainActivity).apply { setBackgroundColor(Cyber.LINE) },
                 LinearLayout.LayoutParams(0, dp(1), 1f).apply { leftMargin = dp(4); topMargin = dp(1) })
         })
+    }
+
+    private fun chooseInterfaceLanguage() {
+        val languages = GameLanguage.supported
+        val autoLabel = "${tr("Automatic", "Автоматически")} · ${GameLanguage.entry(L10n.activeLocale).nativeName}"
+        val labels = listOf(autoLabel) + languages.map { it.nativeName }
+        val selected = if (L10n.selectedLanguage == GameLanguage.AUTO) 0
+        else languages.indexOfFirst { it.tag == L10n.selectedLanguage }.let { if (it < 0) 0 else it + 1 }
+        AlertDialog.Builder(this)
+            .setTitle(tr("Interface language", "Язык интерфейса"))
+            .setSingleChoiceItems(labels.toTypedArray(), selected) { dialog, which ->
+                val choice = if (which == 0) GameLanguage.AUTO else languages[which - 1].tag
+                L10n.setLanguage(this, choice)
+                dialog.dismiss()
+                recreate()
+            }
+            .setNegativeButton(tr("Cancel", "Отмена"), null)
+            .show()
     }
 
     private fun buildNavBar(): View = LinearLayout(this).apply {
@@ -477,6 +502,29 @@ class MainActivity : Activity() {
         liveSync += {
             if (wideSw.isChecked != live.widescreen) wideSw.isChecked = live.widescreen
             resolutionBtn.text = resolutionLabel()
+        }
+        if ("SM8850".equals(Build.SOC_MODEL, ignoreCase = true)) {
+            pic.addView(ui.body(
+                tr("GPU-bound profile for Snapdragon 8 Elite Gen 5: uses 720p at the phone's full aspect ratio and turns " +
+                    "Low latency off. Compared with 1080p wide, this draws about 56% fewer output pixels; " +
+                    "image detail is softer, and the FPS gain depends on the scene and temperature. You can change " +
+                    "resolution and latency again at any time.",
+                    "Профиль для Snapdragon 8 Elite Gen 5 при упоре в GPU: 720p в пропорциях экрана телефона и " +
+                    "выключенная низкая задержка. При текущих 1080p на широком экране это примерно на 56% меньше " +
+                    "пикселей; детализация будет ниже, а прирост FPS зависит от сцены и температуры. Разрешение и " +
+                    "задержку можно изменить в любой момент."),
+                Cyber.DIM, 11f,
+            ))
+            pic.addView(ui.primary(tr("Try SM8850 performance profile · 720p", "Профиль SM8850 · 720p"), Cyber.YELLOW) {
+                renderHeight = 720
+                live.widescreen = true
+                live.lowLatency = false
+                savePrefs()
+                resolutionBtn.text = resolutionLabel()
+                liveSync.forEach { it() }
+                refreshStatus()
+                Toast.makeText(this, tr("720p performance profile applied", "Профиль 720p применён"), Toast.LENGTH_SHORT).show()
+            }, ui.full(View(this), 8))
         }
         val (fpsBox, fpsBar) = ui.slider(tr("FPS limit", "Лимит FPS"), LiveSettings.FPS_SLIDER_OFF, LiveSettings.FPS_LIMIT_MAX,
             LiveSettings.fpsToSlider(live.fpsLimit), { LiveSettings.fpsSliderText(it) },
@@ -1084,8 +1132,25 @@ class MainActivity : Activity() {
             "Логи пишутся в папку игры, подпапка logs."), Cyber.MUTED, 11f))
         col.addView(game, ui.panelLp())
 
+        val language = ui.panel(Cyber.CYAN)
+        language.addView(ui.header("03", tr("Game language", "Язык игры"), "LOCALIZATION"))
+        language.addView(ui.label(tr("Game text and subtitles; applies on next launch", "Текст и субтитры игры; применится при следующем запуске"), top = 0))
+        lateinit var gameLanguageButton: Button
+        gameLanguageButton = ui.ghost(gameLanguageLabel(), Cyber.CYAN) {
+            chooseGameLanguage(gameLanguageButton)
+        }
+        language.addView(gameLanguageButton, ui.full(View(this), 0))
+        language.addView(ui.body(
+            tr("Automatic follows the phone language when the game has that text pack; otherwise it uses English. " +
+                "Choosing a language changes OnScreen and Subtitles at launch and keeps the current voice-over.",
+                "Автоматический режим следует языку телефона, если в игре есть текстовый пакет; иначе используется английский. " +
+                "Выбор меняет OnScreen и Subtitles при запуске, текущая озвучка сохраняется."),
+            Cyber.DIM, 11f,
+        ))
+        col.addView(language, ui.panelLp())
+
         val ingame = ui.panel(Cyber.CYAN)
-        ingame.addView(ui.header("03", tr("In game", "В игре"), "HUD / PAD"))
+        ingame.addView(ui.header("04", tr("In game", "В игре"), "HUD / PAD"))
         ingame.addView(ui.label(tr("HUD over the game", "HUD поверх игры"), top = 0))
         val (hud, setHud) = ui.segmented(LiveSettings.HUD_LABELS, live.hudMode) { i ->
             live.hudMode = i
@@ -1161,7 +1226,7 @@ class MainActivity : Activity() {
         col.addView(ingame, ui.panelLp())
 
         val ram = ui.panel(Cyber.RED)
-        ram.addView(ui.header("04", tr("Memory for the game", "Память для игры"), "RAM"))
+        ram.addView(ui.header("05", tr("Memory for the game", "Память для игры"), "RAM"))
         val (ramSeg, _) = ui.segmented(GAME_RAM_LABELS, GAME_RAM_OPTIONS_MB.indexOf(gameRamMb).coerceAtLeast(0)) { i ->
             gameRamMb = GAME_RAM_OPTIONS_MB[i]
             savePrefs()
@@ -1188,7 +1253,7 @@ class MainActivity : Activity() {
         col.addView(ram, ui.panelLp())
 
         val cpu = ui.panel(Cyber.YELLOW)
-        cpu.addView(ui.header("05", tr("CPU cores", "Ядра CPU"), "AFFINITY"))
+        cpu.addView(ui.header("06", tr("CPU cores", "Ядра CPU"), "AFFINITY"))
         val cpuStatus = ui.body("", Cyber.TEXT, 12f)
         fun cpuText() { cpuStatus.text = tr("Cores available to the game: ${live.cpuSummary()}", "Игре доступны ядра: ${live.cpuSummary()}") }
         cpuText()
@@ -1212,7 +1277,7 @@ class MainActivity : Activity() {
         col.addView(cpu, ui.panelLp())
 
         val about = ui.panel(Cyber.DIM)
-        about.addView(ui.header("06", tr("About", "О программе"), "BUILD"))
+        about.addView(ui.header("07", tr("About", "О программе"), "BUILD"))
         about.addView(ui.stat(tr("Version", "Версия"), appVersion(), Cyber.TEXT))
         about.addView(ui.stat(tr("Package", "Пакет"), packageName, Cyber.TEXT))
         about.addView(ui.stat(tr("Device", "Устройство"), "${Build.MANUFACTURER} ${Build.MODEL}", Cyber.TEXT))
@@ -1224,6 +1289,45 @@ class MainActivity : Activity() {
         }
         col.addView(about, ui.panelLp())
         return col
+    }
+
+    private fun gameLanguageLabel(): String {
+        val effective = GameLanguage.resolve(gameLanguage, File(pathEdit.text.toString().trim()))
+        val native = GameLanguage.entry(effective).nativeName
+        return if (gameLanguage == GameLanguage.AUTO) "${tr("Automatic", "Автоматически")} · $native"
+        else native
+    }
+
+    private fun chooseGameLanguage(button: Button) {
+        val languages = GameLanguage.supported
+        val gameRoot = File(pathEdit.text.toString().trim())
+        val available = GameLanguage.availableTextLocales(gameRoot)
+        val automatic = "${tr("Automatic", "Автоматически")} · ${GameLanguage.entry(GameLanguage.resolve(GameLanguage.AUTO, gameRoot)).nativeName}"
+        val missing = tr("text pack missing", "нет текстового пакета")
+        val labels = listOf(automatic) + languages.map { language ->
+            if (language.tag in available) language.nativeName
+            else "${language.nativeName} · $missing"
+        }
+        val selected = if (gameLanguage == GameLanguage.AUTO) 0
+        else languages.indexOfFirst { it.tag == gameLanguage }.let { if (it < 0) 0 else it + 1 }
+        AlertDialog.Builder(this)
+            .setTitle(tr("Game language", "Язык игры"))
+            .setSingleChoiceItems(labels.toTypedArray(), selected) { dialog, which ->
+                gameLanguage = if (which == 0) GameLanguage.AUTO else languages[which - 1].tag
+                savePrefs()
+                button.text = gameLanguageLabel()
+                dialog.dismiss()
+                if (gameLanguage != GameLanguage.AUTO && gameLanguage !in available) {
+                    Toast.makeText(
+                        this,
+                        "${GameLanguage.entry(gameLanguage).nativeName}: " +
+                            tr("text pack missing from the selected game folder", "в выбранной папке игры нет текстового пакета"),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+            .setNegativeButton(tr("Cancel", "Отмена"), null)
+            .show()
     }
 
     private fun syncBar(bar: SeekBar, progress: Int) {
@@ -1774,6 +1878,27 @@ class MainActivity : Activity() {
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val logFile = File(dir, "cyport_${stamp}.log")
         val dataDir = dataDir().apply { mkdirs() }
+        val effectiveGameLanguage = GameLanguage.resolve(gameLanguage, File(gameRoot))
+        if (!psoWarmupOnly) {
+            when (val languageResult = GameLanguage.prepareUserSettings(dataDir, File(gameRoot), effectiveGameLanguage)) {
+                is GameLanguage.PrepareResult.MissingTextPack -> {
+                    Toast.makeText(
+                        this,
+                        "${GameLanguage.entry(languageResult.locale).nativeName}: " +
+                            tr("the selected text pack is missing from the game folder", "в папке игры отсутствует выбранный текстовый пакет"),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    return
+                }
+                GameLanguage.PrepareResult.InvalidSettings -> Toast.makeText(
+                    this,
+                    tr("Could not update the game's saved language settings; starting with the runtime locale only.",
+                        "Не удалось обновить сохранённые языковые настройки игры; запускаю только с языком среды."),
+                    Toast.LENGTH_LONG,
+                ).show()
+                else -> Unit
+            }
+        }
 
         prefs().edit().putString(LogStorage.KEY_LAST_LOG, logFile.absolutePath).apply()
         selectedLogFile = logFile
@@ -1801,6 +1926,7 @@ class MainActivity : Activity() {
             putExtra(GameActivity.EXTRA_AB_FLAGS, if (dbg) abFlags else 0)
             putExtra(GameActivity.EXTRA_LSFG_DLL, lsfgDll().takeIf { it.exists() }?.absolutePath ?: "")
             putExtra(GameActivity.EXTRA_GAME_RAM_MB, gameRamMb)
+            putExtra(GameActivity.EXTRA_GAME_LANGUAGE, effectiveGameLanguage)
             putExtra(GameActivity.EXTRA_FILES_CHECK,
                 filesCheck?.takeIf { filesCheckRoot == gameRoot }?.let { GameFiles.logLine(it) } ?: "")
         }

@@ -37,17 +37,23 @@ object GameFiles {
     }
 
     const val EXE = "Cyberpunk2077.app/Contents/MacOS/Cyberpunk2077"
-    private var entries: List<Entry>? = null
+    private val entries = HashMap<String, List<Entry>>()
 
-    private fun load(ctx: Context): List<Entry> {
-        entries?.let { return it }
-        val list = ctx.assets.open("game_files.tsv").bufferedReader().useLines { lines ->
+    /** The Steam release of the same build ships Steam's game-services libraries instead of GOG's. */
+    const val STEAM_SERVICES = "Cyberpunk2077.app/Contents/Frameworks/libGameServicesSteam.dylib"
+
+    fun isSteam(root: File): Boolean = File(root, STEAM_SERVICES).isFile
+
+    private fun load(ctx: Context, steam: Boolean): List<Entry> {
+        val name = if (steam) "game_files_steam.tsv" else "game_files.tsv"
+        entries[name]?.let { return it }
+        val list = ctx.assets.open(name).bufferedReader().useLines { lines ->
             lines.filter { it.isNotBlank() && !it.startsWith("#") }.mapNotNull { line ->
                 val c = line.split('\t')
                 if (c.size < 4) null else Entry(c[0], c[1] == "size", c[2].toLongOrNull() ?: -1L, c[3])
             }.toList()
         }
-        entries = list
+        entries[name] = list
         return list
     }
 
@@ -76,7 +82,7 @@ object GameFiles {
 
     /** Checks [root] (the folder with Cyberpunk2077.app). Off the UI thread: it stats every listed file. */
     fun check(ctx: Context, root: File): Result {
-        val list = try { load(ctx) } catch (_: Exception) {
+        val list = try { load(ctx, isSteam(root)) } catch (_: Exception) {
             return Result(root.absolutePath, emptyList(), emptyList(), false, 0, 0, noList = true)
         }
         val resolver = CaseResolver(root)
@@ -153,9 +159,9 @@ object GameFiles {
             "Проверено файлов: ${r.checkedFiles} (${gib(r.checkedBytes)}).\n"))
         if (wrongExecutable(r)) {
             sb.append(tr("\nThe game's executable has another size than the supported build. CyPort runs Cyberpunk 2077 " +
-                "2.5.0 for Mac (GOG); another version or a damaged copy does not start.\n",
+                "2.5.0 for Mac (GOG or Steam); another version or a damaged copy does not start.\n",
                 "\nИсполняемый файл игры другого размера, чем у поддерживаемой сборки. CyPort запускает Cyberpunk 2077 " +
-                    "2.5.0 для Mac (GOG); другая версия или повреждённая копия не запустится.\n"))
+                    "2.5.0 для Mac (GOG или Steam); другая версия или повреждённая копия не запустится.\n"))
         }
         val missing = r.problems.filter { it.missing }
         if (missing.isNotEmpty()) {

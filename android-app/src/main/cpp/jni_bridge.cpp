@@ -60,7 +60,25 @@ Java_com_cyport_android_CyPortJni_nativeRunGame(
     jboolean fg_performance,
     jfloat display_hz,
     jint ab_flags,
-    jboolean gpu_breadcrumbs) {
+    jboolean gpu_breadcrumbs,
+    jstring game_locale) {
+    const std::string requested_locale = jstring_to_std(env, game_locale);
+    static constexpr const char* kSupportedLocales[] = {
+        "ar-SA", "cs-CZ", "de-DE", "en-US", "es-ES", "es-MX", "fr-FR", "hu-HU", "it-IT", "ja-JP",
+        "ko-KR", "pl-PL", "pt-BR", "ru-RU", "th-TH", "tr-TR", "uk-UA", "zh-CN", "zh-TW",
+    };
+    const char* preferred_locale = "en-US";
+    for (const char* supported : kSupportedLocales) {
+        if (requested_locale == supported) {
+            preferred_locale = requested_locale.c_str();
+            break;
+        }
+    }
+    if (setenv("CYPORT_GAME_LOCALE", preferred_locale, 1) != 0) {
+        CYP_LOGE("JNI", "Could not set the game locale to %s (errno %d)", preferred_locale, errno);
+    } else {
+        CYP_LOGI("JNI", "Game locale requested: %s", preferred_locale);
+    }
     ANativeWindow* window = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
 
     cyport::game::RunnerConfig cfg;
