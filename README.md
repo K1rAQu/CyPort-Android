@@ -53,9 +53,12 @@ long first starts while shaders compile, and heat.
 - Optional ray tracing through Vulkan ray query, on drivers that expose it (experimental).
 - In-game overlay: HUD (FPS, temperatures, CPU / GPU / RAM load), per-group graphics presets, upscaler, frame
   generation, FPS limit, CPU core selection, GPU Turbo, low latency, Android ADPF hints.
+- On Snapdragon 8 Elite Gen 5 (`SM8850`), the launcher offers a reversible 720p performance profile that preserves
+  the phone's aspect ratio and disables low latency; it reduces output pixels by about 56% from 1080p wide.
 - On-screen gamepad, plus USB / Bluetooth controllers.
 - An offline GOG Galaxy shim, so the game and its DLC start without the GOG client.
-- English interface by default, Russian available (the EN / RU switch at the top of the launcher).
+- CyPort interface in the same 19 languages as the game text packs. It follows the Android language by default,
+  with English as the fallback; the language menu can also pin a language or return to automatic selection.
 
 ## Requirements
 
@@ -80,6 +83,11 @@ long first starts while shaders compile, and heat.
   (Steam), for LSFG frame generation. Choose it on the launcher's **GRAPHICS** tab. It is copied into the app's
   private storage and never leaves the phone. The game's MetalFX frame generation works without it.
 - Vulkan driver packages (Mesa Turnip builds in the adrenotools `.zip` format), installed on the **GRAPHICS** tab.
+- Game language is selected independently on the **SYSTEM** tab. Automatic mode follows the Android language when its
+  text pack is installed; otherwise it falls back to English. The selector lists all supported game text locales and
+  marks packs missing from the selected game folder. At launch the app updates only Cyberpunk's saved `OnScreen` and
+  `Subtitles` values, preserves the other settings and voice-over language, and exposes the selected locale through
+  CoreFoundation. The CyPort interface language is a separate selector in the top bar.
 
 ## Install and run
 
@@ -121,6 +129,11 @@ Linux / macOS (Python 3.9+ must be on `PATH`):
 ```
 
 The APK is written to `work/CyPort-Android.apk`.
+
+### Build in GitHub Actions
+
+The **Build Android APK** workflow runs on pushes to `main` and can also be started from the repository's **Actions** tab.
+Download `CyPort-Android-<version>` from the run's **Artifacts** section. GitHub keeps the artifact for 30 days.
 
 ### Modes
 
