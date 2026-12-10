@@ -139,6 +139,9 @@ struct MetalDebugOptions {
     // DIAGNOSTIC (marker file cyport_args_ring_delay, 2026-12-05, Adreno 830 DEVICE_LOST hunt): an args ring chunk is
     // reused only this many presents after its retire ticket was made (0 = as soon as the GPU finished with it).
     uint32_t args_ring_delay = 0;
+    // DIAGNOSTIC (launcher Debug A/B "Draw bounds check", 0.1.296, Adreno 830 DEVICE_LOST hunt): the CPU checks every
+    // draw's vertex / index / indirect reads against the bound buffers' sizes and logs "DRAW BOUNDS" lines.
+    bool draw_bounds_check = false;
     // DIAGNOSTIC (marker file cyport_no_depth_clamp, 0.1.195, black strands over trees on Turnip only):
     // setDepthClipMode:Clamp is ignored and geometry outside the depth range is clipped, as on Qualcomm's driver
     // (it has no dynamic depth clamp). Pipelines stay the same (the state is still dynamic, only its value is off).

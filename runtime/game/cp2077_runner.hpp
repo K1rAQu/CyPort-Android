@@ -86,6 +86,8 @@ struct RunnerConfig {
     static constexpr uint32_t kExpRam8Gb = 0x200000u;          // 8 GB phone: GPU memory balloon + 8 GB budgets
     static constexpr uint32_t kExpArgsRingDelay = 0x400000u;   // args ring chunks idle 16 presents (= marker cyport_args_ring_delay)
     static constexpr uint32_t kExpTurnipAuto = 0x800000u;      // no forced TU_DEBUG=sysmem (= marker cyport_turnip_gmem)
+    static constexpr uint32_t kExpRobustBuffer = 0x1000000u;   // VkContext::set_robust_buffer_on(true)
+    static constexpr uint32_t kExpDrawBounds = 0x2000000u;     // MetalDebugOptions::draw_bounds_check
     static constexpr uint32_t kExpCpuCountShift = 16u;         // bits 16-19: darwin::set_reported_cpu_count, 0 = system
     static constexpr uint32_t kExpCpuCountMask = 0xFu << kExpCpuCountShift;
     static constexpr uint32_t exp_cpu_count(uint32_t flags) { return (flags & kExpCpuCountMask) >> kExpCpuCountShift; }
@@ -93,7 +95,7 @@ struct RunnerConfig {
                                          kAbLegacyRwlock | kAbLegacyObjc | kAbLegacyAdpfMeasure |
                                          kAbLegacyRuntimeThreads | kAbLegacySpatialAudio | kAbLegacyVkDispatch |
                                          kAbLegacyPrivateMapped | kAbLegacyAllocation | kAbLegacyModuleIds | kExpBigCoreAffinity |
-                                         kExpStagedYield | kExpQcomUboCbuffers | kExpBcDecode | kExpNoRobustImage | kExpRam8Gb | kExpArgsRingDelay | kExpTurnipAuto |
+                                         kExpStagedYield | kExpQcomUboCbuffers | kExpBcDecode | kExpNoRobustImage | kExpRam8Gb | kExpArgsRingDelay | kExpTurnipAuto | kExpRobustBuffer | kExpDrawBounds |
                                          kExpCpuCountMask;
     uint32_t ab_flags = 0;
 };
